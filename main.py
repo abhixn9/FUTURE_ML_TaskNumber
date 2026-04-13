@@ -1,185 +1,194 @@
 # ============================================================
 # FUTURE INTERNS - MACHINE LEARNING
-# Task 1: Sales & Demand Forecasting
+# Task: Support Ticket Classification
 # ============================================================
+
+# Install required libraries (run once if needed)
+# pip install pandas numpy scikit-learn nltk matplotlib seaborn
 
 import pandas as pd
 import numpy as np
-import matplotlib
-matplotlib.use('Agg')  # Fix for IntelliJ rendering issue
 import matplotlib.pyplot as plt
-from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_absolute_error, mean_squared_error
+import seaborn as sns
+import re
+import nltk
+import ssl
+
+from nltk.corpus import stopwords
+from nltk.stem import PorterStemmer
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import classification_report, confusion_matrix, accuracy_score
+
 import warnings
 warnings.filterwarnings('ignore')
 
-# -----------------------------------------------
-# STEP 1: Generate Sample Sales Data
-# -----------------------------------------------
-print("=" * 50)
-print("STEP 1: Loading Data...")
-print("=" * 50)
+# ------------------------------------------------
+# 🔥 FIX SSL ISSUE (IMPORTANT)
+# ------------------------------------------------
+try:
+    _create_unverified_https_context = ssl._create_unverified_context
+    ssl._create_default_https_context = _create_unverified_https_context
+except:
+    pass
 
-np.random.seed(42)
-dates = pd.date_range(start='2021-01-01', periods=36, freq='MS')
-trend = np.linspace(100, 300, 36)
-seasonality = 30 * np.sin(np.linspace(0, 3 * np.pi, 36))
-noise = np.random.normal(0, 15, 36)
-sales = trend + seasonality + noise
+# Download required NLTK data
+nltk.download('stopwords')
+nltk.download('punkt')
 
-df = pd.DataFrame({'Date': dates, 'Sales': sales})
-df.set_index('Date', inplace=True)
+print("Libraries loaded successfully!")
 
-print(f"Dataset Shape: {df.shape}")
-print(df.head(10))
+# ------------------------------------------------
+# STEP 1: Create Dataset
+# ------------------------------------------------
+data = {
+    'ticket_text': [
+        'My account has been hacked and I cannot login',
+        'I was charged twice for the same order please refund',
+        'The app crashes every time I try to open it',
+        'How do I reset my password',
+        'My payment failed but money was deducted',
+        'Cannot access my account after password change',
+        'App is very slow and keeps freezing',
+        'I need a refund for my last purchase',
+        'How do I update my billing information',
+        'Login page shows error 500',
+        'Unauthorized transaction on my account',
+        'Feature request: dark mode support',
+        'Database connection error in production',
+        'How do I change my email address',
+        'App not loading on Android 12',
+        'Refund not received after 7 days',
+        'Two-factor authentication not working',
+        'Website is down for all users',
+        'I need invoice for my last payment',
+        'Cannot upload profile picture',
+        'Critical security breach detected',
+        'Minor UI alignment issue on mobile',
+        'Payment gateway timeout error',
+        'How to export my data',
+        'Server is not responding',
+    ],
+    'category': [
+        'Security', 'Billing', 'Technical', 'Account', 'Billing',
+        'Account', 'Technical', 'Billing', 'Billing', 'Technical',
+        'Security', 'General', 'Technical', 'Account', 'Technical',
+        'Billing', 'Security', 'Technical', 'Billing', 'Technical',
+        'Security', 'General', 'Billing', 'General', 'Technical'
+    ]
+}
 
-# -----------------------------------------------
-# STEP 2: Feature Engineering
-# -----------------------------------------------
-print("\n" + "=" * 50)
-print("STEP 2: Feature Engineering...")
-print("=" * 50)
+df = pd.DataFrame(data)
 
-df['Month'] = df.index.month
-df['Year'] = df.index.year
-df['MonthIndex'] = range(len(df))
-df['Lag1'] = df['Sales'].shift(1)
-df['Lag2'] = df['Sales'].shift(2)
-df['RollingMean3'] = df['Sales'].rolling(window=3).mean()
-df.dropna(inplace=True)
+print("\nDataset loaded:")
+print(df['category'].value_counts())
 
-print("Missing values:", df.isnull().sum().sum())
+# ------------------------------------------------
+# STEP 2: Assign Priority
+# ------------------------------------------------
+priority_map = {
+    'Security': 'High',
+    'Technical': 'High',
+    'Billing': 'Medium',
+    'Account': 'Medium',
+    'General': 'Low'
+}
+
+df['priority'] = df['category'].map(priority_map)
+
+print("\nPriority distribution:")
+print(df['priority'].value_counts())
 print(df.head())
 
-# -----------------------------------------------
-# STEP 3: Train/Test Split
-# -----------------------------------------------
-print("\n" + "=" * 50)
-print("STEP 3: Splitting Data...")
-print("=" * 50)
+# ------------------------------------------------
+# STEP 3: Text Preprocessing
+# ------------------------------------------------
+stemmer = PorterStemmer()
+stop_words = set(stopwords.words('english'))
 
-features = ['MonthIndex', 'Month', 'Year', 'Lag1', 'Lag2', 'RollingMean3']
-X = df[features]
-y = df['Sales']
+def clean_text(text):
+    text = text.lower()
+    text = re.sub(r'[^a-z\s]', '', text)
+    tokens = text.split()
+    tokens = [stemmer.stem(w) for w in tokens if w not in stop_words]
+    return ' '.join(tokens)
 
-split = int(len(df) * 0.8)
-X_train, X_test = X.iloc[:split], X.iloc[split:]
-y_train, y_test = y.iloc[:split], y.iloc[split:]
+df['cleaned_text'] = df['ticket_text'].apply(clean_text)
 
-print(f"Training samples : {len(X_train)}")
-print(f"Testing samples  : {len(X_test)}")
+print("\nSample cleaned texts:")
+print(df[['ticket_text', 'cleaned_text']].head())
 
-# -----------------------------------------------
+# ------------------------------------------------
 # STEP 4: Model Training
-# -----------------------------------------------
-print("\n" + "=" * 50)
-print("STEP 4: Training Model...")
-print("=" * 50)
+# ------------------------------------------------
+tfidf = TfidfVectorizer(max_features=500, ngram_range=(1, 2))
+X = tfidf.fit_transform(df['cleaned_text'])
+y = df['category']
 
-model = LinearRegression()
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.25, random_state=42,
+    stratify=y if len(df) > 20 else None
+)
+
+model = LogisticRegression(max_iter=500)
 model.fit(X_train, y_train)
+
 y_pred = model.predict(X_test)
 
-mae  = mean_absolute_error(y_test, y_pred)
-rmse = np.sqrt(mean_squared_error(y_test, y_pred))
-mape = np.mean(np.abs((y_test - y_pred) / y_test)) * 100
+print("\n=== Classification Report ===")
+print(classification_report(y_test, y_pred))
+print(f"Accuracy: {accuracy_score(y_test, y_pred)*100:.2f}%")
 
-print("=== Model Evaluation ===")
-print(f"MAE  : {mae:.2f}")
-print(f"RMSE : {rmse:.2f}")
-print(f"MAPE : {mape:.2f}%")
+# ------------------------------------------------
+# STEP 5: Visualization
+# ------------------------------------------------
+fig, axes = plt.subplots(1, 3, figsize=(18, 5))
+fig.suptitle('Support Ticket Classification Dashboard', fontsize=14, fontweight='bold')
 
-# -----------------------------------------------
-# STEP 5: Visualization (FIXED)
-# -----------------------------------------------
-print("\n" + "=" * 50)
-print("STEP 5: Generating Charts...")
-print("=" * 50)
+# Category distribution
+df['category'].value_counts().plot(kind='bar', ax=axes[0])
+axes[0].set_title('Tickets by Category')
+axes[0].tick_params(axis='x', rotation=30)
 
-plt.rcParams.update(plt.rcParamsDefault)
-plt.rcParams['figure.dpi'] = 100
+# Priority distribution
+priority_counts = df['priority'].value_counts()
+axes[1].pie(priority_counts, labels=priority_counts.index, autopct='%1.1f%%')
+axes[1].set_title('Priority Distribution')
 
-fig, axes = plt.subplots(2, 2, figsize=(12, 8))
-fig.suptitle('Sales & Demand Forecasting Dashboard', fontsize=14, fontweight='bold')
+# Confusion matrix
+cm = confusion_matrix(y_test, y_pred, labels=model.classes_)
+sns.heatmap(cm, annot=True, fmt='d', ax=axes[2],
+            xticklabels=model.classes_,
+            yticklabels=model.classes_)
 
-# 1. Sales Trend
-axes[0, 0].plot(df.index, df['Sales'], linewidth=2)
-axes[0, 0].set_title('Historical Sales Trend')
-axes[0, 0].set_ylabel('Sales')
-axes[0, 0].grid(True, alpha=0.3)
+axes[2].set_title('Confusion Matrix')
+axes[2].set_xlabel('Predicted')
+axes[2].set_ylabel('Actual')
 
-# 2. Actual vs Predicted
-axes[0, 1].plot(y_test.index, y_test.values, label='Actual', marker='o')
-axes[0, 1].plot(y_test.index, y_pred, label='Predicted', linestyle='--', marker='x')
-axes[0, 1].set_title('Actual vs Predicted')
-axes[0, 1].legend()
-axes[0, 1].grid(True, alpha=0.3)
+plt.tight_layout()
+plt.savefig('ticket_classification.png')
+plt.show()
 
-# 3. Residuals
-residuals = y_test.values - y_pred
-axes[1, 0].bar(range(len(residuals)), residuals, alpha=0.7)
-axes[1, 0].axhline(0)
-axes[1, 0].set_title('Residual Error Analysis')
-axes[1, 0].grid(True, alpha=0.3)
+print("\nChart saved!")
 
-# 4. Metrics
-metrics = ['MAE', 'RMSE', 'MAPE(%)']
-values  = [mae, rmse, mape]
-bars = axes[1, 1].bar(metrics, values)
-axes[1, 1].set_title('Model Evaluation Metrics')
+# ------------------------------------------------
+# STEP 6: Predict New Tickets
+# ------------------------------------------------
+def classify_ticket(text):
+    cleaned = clean_text(text)
+    vector = tfidf.transform([cleaned])
+    category = model.predict(vector)[0]
+    priority = priority_map[category]
+    return category, priority
 
-for bar, val in zip(bars, values):
-    axes[1, 1].text(bar.get_x() + bar.get_width()/2,
-                    bar.get_height() + 0.3,
-                    f'{val:.2f}', ha='center')
+print("\n=== New Ticket Predictions ===")
+test_tickets = [
+    'My credit card was charged without my permission',
+    'The dashboard is not loading properly',
+    'How do I cancel my subscription?'
+]
 
-# IMPORTANT FIX HERE
-plt.tight_layout(rect=[0, 0, 1, 0.95])
-plt.savefig('sales_forecast.png', dpi=100)
-print("Chart saved as sales_forecast.png")
-plt.close()
-
-# -----------------------------------------------
-# STEP 6: Future 6-Month Forecast
-# -----------------------------------------------
-print("\n" + "=" * 50)
-print("STEP 6: Future Forecast...")
-print("=" * 50)
-
-lag1 = df['Sales'].iloc[-1]
-lag2 = df['Sales'].iloc[-2]
-rolling = df['Sales'].iloc[-3:].mean()
-last_idx = df['MonthIndex'].iloc[-1]
-last_date = df.index[-1]
-
-future_preds = []
-
-for i in range(1, 7):
-    future_date = last_date + pd.DateOffset(months=i)
-
-    row = {
-        'MonthIndex': last_idx + i,
-        'Month': future_date.month,
-        'Year': future_date.year,
-        'Lag1': lag1,
-        'Lag2': lag2,
-        'RollingMean3': rolling
-    }
-
-    pred = model.predict(pd.DataFrame([row]))[0]
-
-    future_preds.append({
-        'Date': future_date,
-        'Forecasted_Sales': round(pred, 2)
-    })
-
-    lag2 = lag1
-    lag1 = pred
-    rolling = (rolling * 2 + pred) / 3
-
-forecast_df = pd.DataFrame(future_preds)
-
-print("=== 6-Month Sales Forecast ===")
-print(forecast_df.to_string(index=False))
-
-print("\nTask 1 Complete!")
+for t in test_tickets:
+    cat, pri = classify_ticket(t)
+    print(f"{t} --> {cat} ({pri})")
