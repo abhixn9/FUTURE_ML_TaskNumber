@@ -1,9 +1,8 @@
 # ============================================================
 # FUTURE INTERNS - MACHINE LEARNING
-# Task: Support Ticket Classification
+# Resume Screening System (FINAL VERSION)
 # ============================================================
 
-# Install required libraries (run once if needed)
 # pip install pandas numpy scikit-learn nltk matplotlib seaborn
 
 import pandas as pd
@@ -13,19 +12,14 @@ import seaborn as sns
 import re
 import nltk
 import ssl
-
 from nltk.corpus import stopwords
-from nltk.stem import PorterStemmer
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.model_selection import train_test_split
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import classification_report, confusion_matrix, accuracy_score
-
+from sklearn.metrics.pairwise import cosine_similarity
 import warnings
 warnings.filterwarnings('ignore')
 
 # ------------------------------------------------
-# 🔥 FIX SSL ISSUE (IMPORTANT)
+# 🔥 FIX SSL ISSUE (VERY IMPORTANT)
 # ------------------------------------------------
 try:
     _create_unverified_https_context = ssl._create_unverified_context
@@ -33,162 +27,156 @@ try:
 except:
     pass
 
-# Download required NLTK data
+# Download required data
 nltk.download('stopwords')
-nltk.download('punkt')
 
 print("Libraries loaded successfully!")
 
 # ------------------------------------------------
-# STEP 1: Create Dataset
+# STEP 1: Job Description
 # ------------------------------------------------
-data = {
-    'ticket_text': [
-        'My account has been hacked and I cannot login',
-        'I was charged twice for the same order please refund',
-        'The app crashes every time I try to open it',
-        'How do I reset my password',
-        'My payment failed but money was deducted',
-        'Cannot access my account after password change',
-        'App is very slow and keeps freezing',
-        'I need a refund for my last purchase',
-        'How do I update my billing information',
-        'Login page shows error 500',
-        'Unauthorized transaction on my account',
-        'Feature request: dark mode support',
-        'Database connection error in production',
-        'How do I change my email address',
-        'App not loading on Android 12',
-        'Refund not received after 7 days',
-        'Two-factor authentication not working',
-        'Website is down for all users',
-        'I need invoice for my last payment',
-        'Cannot upload profile picture',
-        'Critical security breach detected',
-        'Minor UI alignment issue on mobile',
-        'Payment gateway timeout error',
-        'How to export my data',
-        'Server is not responding',
-    ],
-    'category': [
-        'Security', 'Billing', 'Technical', 'Account', 'Billing',
-        'Account', 'Technical', 'Billing', 'Billing', 'Technical',
-        'Security', 'General', 'Technical', 'Account', 'Technical',
-        'Billing', 'Security', 'Technical', 'Billing', 'Technical',
-        'Security', 'General', 'Billing', 'General', 'Technical'
-    ]
+job_description = """
+We are looking for a Machine Learning Engineer with experience in Python, TensorFlow,
+scikit-learn, deep learning, NLP, data preprocessing, model deployment, REST APIs,
+SQL, and cloud platforms like AWS or GCP. Experience with pandas, numpy, and
+computer vision is a plus. Strong communication and teamwork skills required.
+"""
+
+required_skills = [
+    'python', 'tensorflow', 'scikit-learn', 'deep learning', 'nlp',
+    'data preprocessing', 'model deployment', 'rest api', 'sql',
+    'aws', 'gcp', 'pandas', 'numpy', 'computer vision'
+]
+
+# ------------------------------------------------
+# STEP 2: Sample Resumes
+# ------------------------------------------------
+resumes = {
+    'Alice': """
+        Experienced ML Engineer with Python, TensorFlow, scikit-learn, pandas, numpy.
+        Built NLP pipelines and deployed models using REST APIs on AWS.
+        Strong SQL skills and experience with deep learning and computer vision.
+    """,
+    'Bob': """
+        Data Analyst skilled in Python, SQL, pandas, numpy and visualization.
+        Basic ML knowledge using scikit-learn.
+    """,
+    'Carol': """
+        AI Researcher with deep learning, NLP, TensorFlow, computer vision.
+        Familiar with GCP and model deployment.
+    """,
+    'David': """
+        Junior developer with Python and SQL skills. Learning ML basics.
+    """,
+    'Eva': """
+        Full-stack ML Engineer with Python, TensorFlow, scikit-learn, deep learning,
+        NLP, data preprocessing, model deployment, REST APIs, AWS, GCP, SQL,
+        pandas, numpy, computer vision.
+    """
 }
 
-df = pd.DataFrame(data)
-
-print("\nDataset loaded:")
-print(df['category'].value_counts())
+print(f"Total candidates: {len(resumes)}")
 
 # ------------------------------------------------
-# STEP 2: Assign Priority
+# STEP 3: Text Cleaning
 # ------------------------------------------------
-priority_map = {
-    'Security': 'High',
-    'Technical': 'High',
-    'Billing': 'Medium',
-    'Account': 'Medium',
-    'General': 'Low'
-}
-
-df['priority'] = df['category'].map(priority_map)
-
-print("\nPriority distribution:")
-print(df['priority'].value_counts())
-print(df.head())
-
-# ------------------------------------------------
-# STEP 3: Text Preprocessing
-# ------------------------------------------------
-stemmer = PorterStemmer()
 stop_words = set(stopwords.words('english'))
 
 def clean_text(text):
     text = text.lower()
-    text = re.sub(r'[^a-z\s]', '', text)
+    text = re.sub(r'[^a-z\s]', ' ', text)
     tokens = text.split()
-    tokens = [stemmer.stem(w) for w in tokens if w not in stop_words]
+    tokens = [w for w in tokens if w not in stop_words]
     return ' '.join(tokens)
 
-df['cleaned_text'] = df['ticket_text'].apply(clean_text)
-
-print("\nSample cleaned texts:")
-print(df[['ticket_text', 'cleaned_text']].head())
+cleaned_resumes = {k: clean_text(v) for k, v in resumes.items()}
+cleaned_jd = clean_text(job_description)
 
 # ------------------------------------------------
-# STEP 4: Model Training
+# STEP 4: Skill Matching
 # ------------------------------------------------
-tfidf = TfidfVectorizer(max_features=500, ngram_range=(1, 2))
-X = tfidf.fit_transform(df['cleaned_text'])
-y = df['category']
+def extract_skills(text, skills):
+    return [skill for skill in skills if skill in text]
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.25, random_state=42,
-    stratify=y if len(df) > 20 else None
+results = []
+
+for name, text in resumes.items():
+    text_lower = text.lower()
+    matched = extract_skills(text_lower, required_skills)
+    missing = [s for s in required_skills if s not in matched]
+
+    match_pct = round(len(matched) / len(required_skills) * 100, 2)
+
+    results.append({
+        'Candidate': name,
+        'Matched_Skills': matched,
+        'Missing_Skills': missing,
+        'Skills_Matched': len(matched),
+        'Skills_Missing': len(missing),
+        'Skill_Match_%': match_pct
+    })
+
+df = pd.DataFrame(results)
+
+# ------------------------------------------------
+# STEP 5: Cosine Similarity
+# ------------------------------------------------
+corpus = [cleaned_jd] + list(cleaned_resumes.values())
+
+tfidf = TfidfVectorizer()
+tfidf_matrix = tfidf.fit_transform(corpus)
+
+similarity_scores = cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:])[0]
+
+df['Cosine_Similarity'] = np.round(similarity_scores * 100, 2)
+
+# Final Score Calculation
+df['Final_Score'] = np.round(
+    0.6 * df['Skill_Match_%'] + 0.4 * df['Cosine_Similarity'], 2
 )
 
-model = LogisticRegression(max_iter=500)
-model.fit(X_train, y_train)
+# Ranking
+df = df.sort_values('Final_Score', ascending=False).reset_index(drop=True)
+df['Rank'] = df.index + 1
 
-y_pred = model.predict(X_test)
-
-print("\n=== Classification Report ===")
-print(classification_report(y_test, y_pred))
-print(f"Accuracy: {accuracy_score(y_test, y_pred)*100:.2f}%")
+print("\n=== FINAL RANKINGS ===")
+print(df[['Rank', 'Candidate', 'Skill_Match_%', 'Cosine_Similarity', 'Final_Score']])
 
 # ------------------------------------------------
-# STEP 5: Visualization
+# STEP 6: Skill Gap Report
+# ------------------------------------------------
+print("\n=== SKILL GAP REPORT ===")
+for _, row in df.iterrows():
+    print(f"\nRank {row['Rank']}: {row['Candidate']}")
+    print(f"Matched: {', '.join(row['Matched_Skills'])}")
+    print(f"Missing: {', '.join(row['Missing_Skills'])}")
+
+# ------------------------------------------------
+# STEP 7: Visualization
 # ------------------------------------------------
 fig, axes = plt.subplots(1, 3, figsize=(18, 5))
-fig.suptitle('Support Ticket Classification Dashboard', fontsize=14, fontweight='bold')
+fig.suptitle("Resume Screening Dashboard", fontsize=14, fontweight='bold')
 
-# Category distribution
-df['category'].value_counts().plot(kind='bar', ax=axes[0])
-axes[0].set_title('Tickets by Category')
-axes[0].tick_params(axis='x', rotation=30)
+# Final Score
+axes[0].barh(df['Candidate'], df['Final_Score'])
+axes[0].invert_yaxis()
+axes[0].set_title("Final Ranking")
 
-# Priority distribution
-priority_counts = df['priority'].value_counts()
-axes[1].pie(priority_counts, labels=priority_counts.index, autopct='%1.1f%%')
-axes[1].set_title('Priority Distribution')
+# Skills Matched vs Missing
+x = np.arange(len(df))
+axes[1].bar(x - 0.2, df['Skills_Matched'], 0.4, label='Matched')
+axes[1].bar(x + 0.2, df['Skills_Missing'], 0.4, label='Missing')
+axes[1].set_xticks(x)
+axes[1].set_xticklabels(df['Candidate'])
+axes[1].legend()
+axes[1].set_title("Skills Comparison")
 
-# Confusion matrix
-cm = confusion_matrix(y_test, y_pred, labels=model.classes_)
-sns.heatmap(cm, annot=True, fmt='d', ax=axes[2],
-            xticklabels=model.classes_,
-            yticklabels=model.classes_)
-
-axes[2].set_title('Confusion Matrix')
-axes[2].set_xlabel('Predicted')
-axes[2].set_ylabel('Actual')
+# Similarity
+axes[2].bar(df['Candidate'], df['Cosine_Similarity'])
+axes[2].set_title("Cosine Similarity")
 
 plt.tight_layout()
-plt.savefig('ticket_classification.png')
+plt.savefig("resume_screening.png")
 plt.show()
 
-print("\nChart saved!")
-
-# ------------------------------------------------
-# STEP 6: Predict New Tickets
-# ------------------------------------------------
-def classify_ticket(text):
-    cleaned = clean_text(text)
-    vector = tfidf.transform([cleaned])
-    category = model.predict(vector)[0]
-    priority = priority_map[category]
-    return category, priority
-
-print("\n=== New Ticket Predictions ===")
-test_tickets = [
-    'My credit card was charged without my permission',
-    'The dashboard is not loading properly',
-    'How do I cancel my subscription?'
-]
-
-for t in test_tickets:
-    cat, pri = classify_ticket(t)
-    print(f"{t} --> {cat} ({pri})")
+print("\n✅ Chart saved as resume_screening.png")
